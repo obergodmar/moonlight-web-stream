@@ -11,7 +11,7 @@ export function defaultRolePermissions(): StreamPermissions {
         allow_codec_h265: true,
         allow_codec_av1: true,
         allow_hdr: true,
-        allow_transport_webrtc: true,
+        allow_transport_webrtc: false,
         allow_transport_websockets: true,
     }
 }
@@ -28,7 +28,6 @@ export class RolePermissionsMenu implements Component {
     private allowCodecH265: InputComponent
     private allowCodecAv1: InputComponent
     private allowHdr: InputComponent
-    private allowWebRTC: InputComponent
     private allowWebSockets: InputComponent
 
     constructor(permissions: StreamPermissions = defaultRolePermissions()) {
@@ -81,12 +80,6 @@ export class RolePermissionsMenu implements Component {
         this.allowHdr.addChangeListener(this.onChange.bind(this))
 
         // Transport
-        this.allowWebRTC = new InputComponent("allowTransportWebRTC", "checkbox", i.allowWebrtc, {
-            checked: permissions.allow_transport_webrtc,
-        })
-        this.allowWebRTC.mount(this.rootDiv)
-        this.allowWebRTC.addChangeListener(this.onChange.bind(this))
-
         this.allowWebSockets = new InputComponent("allowTransportWebSockets", "checkbox", i.allowWebSockets, {
             checked: permissions.allow_transport_websockets,
         })
@@ -113,7 +106,7 @@ export class RolePermissionsMenu implements Component {
             allow_codec_h265: this.allowCodecH265.isChecked(),
             allow_codec_av1: this.allowCodecAv1.isChecked(),
             allow_hdr: this.allowHdr.isChecked(),
-            allow_transport_webrtc: this.allowWebRTC.isChecked(),
+            allow_transport_webrtc: false,
             allow_transport_websockets: this.allowWebSockets.isChecked(),
         }
     }

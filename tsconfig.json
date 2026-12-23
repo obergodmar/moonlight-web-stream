@@ -8,6 +8,7 @@
     "strict": true,
     "esModuleInterop": true
   },
+  "exclude": ["web/stream/transport/webrtc.ts"],
   "include": [
     "web/**/*"
   ],

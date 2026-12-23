@@ -6,11 +6,14 @@
   cmake,
   rustPlatform,
   openssl,
+  zstd,
   typescript,
   python3,
   makeWrapper,
   runCommand,
   src,
+  backendPatches ? [ ],
+  backendPostPatch ? "",
 }:
 let
   applicationSource = lib.cleanSourceWith {
@@ -34,13 +37,16 @@ let
     pname = "moonlight-web-stream-backend";
     version = "2.10.0";
     src = applicationSource;
-    cargoHash = "sha256-1hyoC/OJt9IUO8CZp4htlvZf6MwOHGYmWxhzK2l3EnQ=";
+    cargoHash = "sha256-MDZXSNdDlQ0FnruDqZbuhBQU4dtKr715IWkQCu7SdH8=";
     nativeBuildInputs = [
       pkg-config
       cmake
       rustPlatform.bindgenHook
     ];
-    buildInputs = [ ssl ];
+    buildInputs = [
+      ssl
+      zstd
+    ];
     OPENSSL_LIB_DIR = "${lib.getLib ssl}/lib";
     OPENSSL_INCLUDE_DIR = "${lib.getDev ssl}/include";
     OPENSSL_STATIC = "1";
@@ -53,11 +59,13 @@ let
       "--workspace"
       "--no-default-features"
     ];
+    patches = backendPatches;
     postPatch = ''
       substituteInPlace src/web.rs \
         --replace-fail 'Files::new("/", "static")' \
         'Files::new("/", std::env::var("MOONLIGHT_WEB_STATIC_DIR").unwrap_or_else(|_| "static".into()))'
-    '';
+    ''
+    + backendPostPatch;
     postBuild = ''
       cargo test --offline --locked --package common export_bindings
       cargo check --offline --locked --release --workspace --features server-tls
@@ -85,7 +93,7 @@ let
         tsc --project tsconfig.json
         # The packaged input path must never log keys, clipboard or raw packets.
         ! grep -q 'console.debug' dist/stream/input.js
-        ! grep -q 'console.debug(this.label, message)' dist/stream/transport/webrtc.js
+        test ! -e dist/stream/transport/webrtc.js
         ${python3}/bin/python3 -c "from pathlib import Path; s = Path('web/stream/video/openh264_decoder_pipe.ts').read_text(); assert 'import(' not in s.split('static async getInfo()', 1)[1].split('constructor(', 1)[0]"
         mkdir -p "$out"
         cp -r dist/. "$out/"
@@ -108,7 +116,7 @@ runCommand "moonlight-web-stream-2.10.0"
     nativeBuildInputs = [ makeWrapper ];
     passthru = { inherit backend client; };
     meta = {
-      description = "Private native Sunshine WebRTC/WebSocket relay with a document-only IO client";
+      description = "Private native Sunshine WebSocket relay with a document-only IO client";
       homepage = "https://github.com/obergodmar/moonlight-web-stream";
       license = lib.licenses.gpl3Plus;
       platforms = lib.platforms.linux;

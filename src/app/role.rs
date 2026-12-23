@@ -72,7 +72,8 @@ impl Role {
             allow_codec_h265: permissions.allow_codec_h265,
             allow_codec_av1: permissions.allow_codec_av1,
             allow_hdr: permissions.allow_hdr,
-            allow_transport_webrtc: permissions.allow_transport_webrtc,
+            // Preserve stored roles while reporting only compiled transports.
+            allow_transport_webrtc: false,
             allow_transport_websockets: permissions.allow_transport_websockets,
         })
     }

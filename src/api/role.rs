@@ -35,7 +35,7 @@ fn convert_permissions(permissions: StreamPermissions) -> StorageRolePermissions
         allow_codec_h265: permissions.allow_codec_h265,
         allow_codec_av1: permissions.allow_codec_av1,
         allow_hdr: permissions.allow_hdr,
-        allow_transport_webrtc: permissions.allow_transport_webrtc,
+        allow_transport_webrtc: false,
         allow_transport_websockets: permissions.allow_transport_websockets,
     }
 }
@@ -112,7 +112,7 @@ pub async fn patch_role(
                     allow_codec_h265: permissions.allow_codec_h265,
                     allow_codec_av1: permissions.allow_codec_av1,
                     allow_hdr: permissions.allow_hdr,
-                    allow_transport_webrtc: permissions.allow_transport_webrtc,
+                    allow_transport_webrtc: false,
                     allow_transport_websockets: permissions.allow_transport_websockets,
                 }),
             default_settings: request

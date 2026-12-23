@@ -12,17 +12,12 @@ def replace(old, new):
 
 replace('export class Stream implements Component {', '''export interface StreamConnectionOptions {
     webSocketFactory?: () => WebSocket
-    allowReconnect?: boolean
+    allowReconnect?: false
 }
 
 export class Stream implements Component {''')
 replace('permissions: StreamPermissions) {', 'permissions: StreamPermissions, private readonly connectionOptions?: StreamConnectionOptions) {')
 replace('const ws = new WebSocket(`${wsApiHost}/host/stream`)', 'const ws = this.connectionOptions?.webSocketFactory?.() ?? new WebSocket(`${wsApiHost}/host/stream`)')
-replace('private async restartWithFreshTransportFallback(transport: TransportType): Promise<void> {', '''private async restartWithFreshTransportFallback(transport: TransportType): Promise<void> {
-        if (this.connectionOptions?.allowReconnect === false) {
-            this.close()
-            throw new Error("Transport failed. Start a new stream manually.")
-        }''')
 replace('    // -- Class Api', '''    close(): void {
         this.wsSendBuffer.length = 0
         this.ws.close()
@@ -53,17 +48,11 @@ replace('''        if ("debug" in console) {
 path.write_text(source)
 
 # This optional software decoder is not shipped by the native profile. Skip
-# probing an absent module; retain browser-native WebRTC/WebCodecs/MSE paths.
+# probing an absent module; retain browser-native WebCodecs/MSE paths.
 path = Path('web/stream/video/openh264_decoder_pipe.ts')
 source = path.read_text()
 replace('''        try {
             await import("../../libopenh264/decoder.js")
             environmentSupported = true
         } catch (e) { }''', '        // The native package does not include the optional OpenH264 decoder.')
-path.write_text(source)
-
-# Never log raw input-channel packet payloads, including encoded keystrokes.
-path = Path('web/stream/transport/webrtc.ts')
-source = path.read_text()
-replace('        console.debug(this.label, message)\n', '')
 path.write_text(source)

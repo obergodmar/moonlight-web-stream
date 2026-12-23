@@ -17,7 +17,6 @@ use tracing_subscriber::{
     layer::SubscriberExt,
     util::SubscriberInitExt,
 };
-use venator::Venator;
 
 use actix_web::{
     App as ActixApp, HttpServer,
@@ -27,7 +26,7 @@ use actix_web::{
     middleware::{self},
     web::{Data, scope},
 };
-use tracing::{error, info, trace};
+use tracing::{error, trace};
 
 use crate::{
     api::api_service,
@@ -159,10 +158,7 @@ fn init_log(config: &Config) -> Option<non_blocking::WorkerGuard> {
         (None, None)
     };
 
-    let venator = config.log.dev_venator.then(Venator::default);
-
     Registry::default()
-        .with(venator)
         .with(env_filter.clone())
         .with(file_layer)
         .with(stdout_layer)
@@ -280,7 +276,7 @@ async fn start(config: Config) -> Result<(), anyhow::Error> {
                 .certificate
                 .as_ref()
                 .expect("checked certificate");
-            info!("[Server]: Running Https Server with ssl tls");
+            tracing::info!("[Server]: Running Https Server with ssl tls");
 
             let mut builder = SslAcceptor::mozilla_intermediate(SslMethod::tls())
                 .expect("failed to create ssl tls acceptor");

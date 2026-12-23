@@ -1,7 +1,7 @@
 {
   description = "Native Moonlight Sunshine relay with an optional document-only IO client";
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/b18a4b905f8d028dc4476412e6d6891728695379";
+    nixpkgs.url = "github:NixOS/nixpkgs/d2459b10f99a84d4807eb2be29a0bb2ff2330323";
     rustOverlay = {
       url = "github:oxalica/rust-overlay/42076d1c6a0fb405ed04f9a674e4a8f69de62ba3";
       inputs.nixpkgs.follows = "nixpkgs";

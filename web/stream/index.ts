@@ -2,7 +2,7 @@ import { Api } from "../api.js"
 import { App, ConnectionStatus, GeneralClientMessage, GeneralServerMessage, StreamCapabilities, StreamClientMessage, StreamPermissions, StreamServerMessage, StreamSettings, TransportChannelId } from "../api_bindings.js"
 import { showNotification } from "../component/notification.js"
 import { Component } from "../component/index.js"
-import { Settings, TransportType } from "../component/settings_menu.js"
+import { Settings } from "../component/settings_menu.js"
 import { AudioPlayer } from "./audio/index.js"
 import { buildAudioPipeline } from "./audio/pipeline.js"
 import { BIG_BUFFER, ByteBuffer } from "./buffer.js"
@@ -10,9 +10,8 @@ import { defaultStreamInputConfig, StreamInput } from "./input.js"
 import { Logger, LogMessageInfo } from "./log.js"
 import { gatherPipeInfo } from "./pipeline/index.js"
 import { StreamStats } from "./stats.js"
-import { Transport, TransportShutdown } from "./transport/index.js"
+import { Transport } from "./transport/index.js"
 import { WebSocketTransport } from "./transport/web_socket.js"
-import { WebRTCTransport } from "./transport/webrtc.js"
 import { allVideoCodecs, andVideoCodecs, createSupportedVideoFormatsBits, emptyVideoCodecs, getSelectedVideoCodec, hasAnyCodec, VideoCodecSupport } from "./video.js"
 import { VideoRenderer } from "./video/index.js"
 import { buildVideoPipeline, VideoPipelineOptions } from "./video/pipeline.js"
@@ -87,9 +86,6 @@ function isFirefox(): boolean {
     return navigator.userAgent.includes("Firefox/")
 }
 
-const WEBRTC_CONNECT_TIMEOUT_MS = 15000
-const FALLBACK_RECONNECT_DELAY_MS = 500
-
 export class Stream implements Component {
     private logger: Logger = new Logger()
 
@@ -105,8 +101,6 @@ export class Stream implements Component {
     private eventTarget = new EventTarget()
 
     private ws: WebSocket
-    private iceServers: Array<RTCIceServer> | null = null
-    private transportOverride: TransportType | null = null
 
     private videoRenderer: VideoRenderer | null = null
     private audioPlayer: AudioPlayer | null = null
@@ -160,11 +154,6 @@ export class Stream implements Component {
 
             this.eventTarget.dispatchEvent(event)
         }
-    }
-    private resetVideoReadyState() {
-        this.hasConnectionComplete = false
-        this.hasVideoReady = false
-        this.hasDispatchedVideoReady = false
     }
     private markConnectionComplete() {
         this.hasConnectionComplete = true
@@ -267,51 +256,12 @@ export class Stream implements Component {
 
             this.debugLog(`ConnectionTerminated with code ${code}`, { type: "fatalDescription" })
         }
-        // -- WebRTC Config
         else if ("Setup" in message) {
-            const iceServers = message.Setup.ice_servers
-
-            this.iceServers = iceServers
-
-            this.debugLog(`window.isSecureContext: ${window.isSecureContext}`)
-            this.debugLog(`Using WebRTC Ice Servers: ${createPrettyList(
-                iceServers.map(server => server.urls).reduce((list, url) => list.concat(url), [])
-            )}`)
-
-            await this.startConnection()
-        }
-        // -- WebRTC
-        else if ("WebRtc" in message) {
-            const webrtcMessage = message.WebRtc
-            if (this.transport instanceof WebRTCTransport) {
-                this.transport.onReceiveMessage(webrtcMessage)
-            } else {
-                this.debugLog(`Received WebRTC message but transport is currently ${this.transport?.implementationName}`)
+            const shutdown = await this.tryWebSocketTransport()
+            if (shutdown === "failed") {
+                this.debugLog("WebSocket transport failed", { type: "fatal" })
             }
         }
-    }
-
-    async startConnection() {
-        this.debugLog(`Permissions: ${JSON.stringify(this.permissions)}`)
-
-        const desiredTransport = this.transportOverride ?? this.settings.dataTransport
-        this.debugLog(`Using transport: ${desiredTransport}`)
-
-        if (desiredTransport == "auto") {
-            let shutdownReason = await this.tryWebRTCTransport()
-
-            if (shutdownReason == "failednoconnect") {
-                this.debugLog("Failed to establish WebRTC connection. Falling back to Web Socket transport.", { type: "ifErrorDescription" })
-                await this.restartWithFreshTransportFallback("websocket")
-                return
-            }
-        } else if (desiredTransport == "webrtc") {
-            await this.tryWebRTCTransport()
-        } else if (desiredTransport == "websocket") {
-            await this.tryWebSocketTransport()
-        }
-
-        this.debugLog("Tried all configured transport options but no connection was possible", { type: "fatal" })
     }
 
     private transport: Transport | null = null
@@ -357,35 +307,6 @@ export class Stream implements Component {
             }
         })
     }
-    private async restartWithFreshTransportFallback(transport: TransportType): Promise<void> {
-        this.transportOverride = transport
-        this.resetVideoReadyState()
-
-        if (this.transport) {
-            await this.transport.close()
-            this.transport = null
-        }
-
-        this.wsSendBuffer.length = 0
-        const oldWs = this.ws
-
-        if (oldWs.readyState == WebSocket.OPEN || oldWs.readyState == WebSocket.CONNECTING) {
-            oldWs.close()
-            await new Promise<void>((resolve) => {
-                const timeout = window.setTimeout(() => resolve(), 1000)
-                oldWs.addEventListener("close", () => {
-                    window.clearTimeout(timeout)
-                    resolve()
-                }, { once: true })
-            })
-        }
-
-        await new Promise((resolve) => window.setTimeout(resolve, FALLBACK_RECONNECT_DELAY_MS))
-
-        this.ws = this.createControlWebSocket()
-        this.sendInitMessage()
-    }
-
     private setTransport(transport: Transport) {
         if (this.transport) {
             this.transport.close()
@@ -498,76 +419,9 @@ export class Stream implements Component {
         return true
     }
 
-    private async tryWebRTCTransport(): Promise<TransportShutdown> {
-        if (!this.permissions.allow_transport_webrtc) {
-            this.debugLog("Not trying WebRTC transport because permissions disallow it")
-            return "failednoconnect"
-        }
-
-        this.debugLog("Trying WebRTC transport")
-
-        this.sendWsMessage({
-            SetTransport: "WebRTC"
-        })
-
-        if (!this.iceServers) {
-            this.debugLog(`Failed to try WebRTC Transport: no ice servers available`)
-            return "failednoconnect"
-        }
-
-        const transport = new WebRTCTransport(this.logger)
-        transport.onsendmessage = (message) => this.sendWsMessage({ WebRtc: message })
-
-        transport.initPeer({
-            iceServers: this.iceServers
-        })
-        this.setTransport(transport)
-
-        const videoCodecSupport = await this.createPipelines()
-        if (!videoCodecSupport) {
-            this.debugLog("No video pipeline was found for the codec that was specified. If you're unsure which codecs are supported use H264.", { type: "fatalDescription" })
-
-            await transport.close()
-            return "failednoconnect"
-        }
-
-        // Starting the stream will start negotiation
-        await this.startStream(videoCodecSupport)
-
-        // Wait for negotiation, but don't let a stuck ICE check block fallback forever.
-        const result = await new Promise<boolean>((resolve) => {
-            const timeout = window.setTimeout(async () => {
-                this.debugLog(`WebRTC negotiation timed out after ${WEBRTC_CONNECT_TIMEOUT_MS}ms`)
-                transport.onconnect = null
-                transport.onclose = null
-                await transport.close()
-                resolve(false)
-            }, WEBRTC_CONNECT_TIMEOUT_MS)
-
-            transport.onconnect = () => {
-                window.clearTimeout(timeout)
-                resolve(true)
-            }
-            transport.onclose = () => {
-                window.clearTimeout(timeout)
-                resolve(false)
-            }
-        })
-        this.debugLog(`WebRTC negotiation success: ${result}`)
-
-        if (!result) {
-            return "failednoconnect"
-        }
-
-        return new Promise((resolve) => {
-            transport.onclose = (shutdown) => {
-                resolve(shutdown)
-            }
-        })
-    }
     private async tryWebSocketTransport() {
         if (!this.permissions.allow_transport_websockets) {
-            this.debugLog("Not trying WebSocket transport becaues permissions disallow it")
+            this.debugLog("WebSocket transport is disabled for this role", { type: "fatal" })
             return
         }
 
@@ -818,9 +672,9 @@ export class Stream implements Component {
         this.debugLog(`Web Socket Closed`)
     }
     private onError(event: Event) {
-        this.debugLog(`Web Socket or WebRtcPeer Error`)
+        this.debugLog(`WebSocket error`)
 
-        console.error(`Web Socket or WebRtcPeer Error`, event)
+        console.error(`WebSocket error`, event)
     }
 
     private sendWsMessage(message: StreamClientMessage) {
@@ -869,8 +723,4 @@ export class Stream implements Component {
     getStreamerSize(): [number, number] {
         return this.streamerSize
     }
-}
-
-function createPrettyList(list: Array<string>): string {
-    return `[${list.join(", ")}]`
 }

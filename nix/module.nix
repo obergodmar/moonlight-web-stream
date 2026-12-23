@@ -96,7 +96,7 @@ in
       group = "moonlight-relay";
     };
     systemd.services.moonlight-relay = {
-      description = "Private Sunshine WebRTC/WebSocket relay";
+      description = "Private Sunshine WebSocket relay";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ] ++ cfg.bindsTo;
       bindsTo = cfg.bindsTo;

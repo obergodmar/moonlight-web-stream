@@ -37,7 +37,7 @@ export type Settings = {
 }
 
 export type StreamCodec = "h264" | "auto" | "h265" | "av1"
-export type TransportType = "auto" | "webrtc" | "websocket"
+export type TransportType = "websocket"
 
 import DEFAULT_SETTINGS from "../default_settings.js"
 import { StreamPermissions } from "../api_bindings.js";
@@ -127,12 +127,7 @@ function makeSettingsValid(permissions: StreamPermissions, settings: Settings) {
         settings.hdr = false
     }
 
-    if (!permissions.allow_transport_webrtc && settings.dataTransport == "webrtc") {
-        settings.dataTransport = "auto"
-    }
-    if (!permissions.allow_transport_websockets && settings.dataTransport == "websocket") {
-        settings.dataTransport = "auto"
-    }
+    settings.dataTransport = "websocket"
 
     if (!Number.isFinite(settings.localCursorSensitivity) || settings.localCursorSensitivity <= 0) {
         settings.localCursorSensitivity = globalDefaultSettings().localCursorSensitivity
@@ -179,7 +174,6 @@ export class StreamSettingsComponent implements Component {
     private controllerSendIntervalOverride: InputComponent
 
     private otherHeader: HTMLHeadingElement = document.createElement("h3")
-    private dataTransport: SelectComponent
     private language: SelectComponent
     private enterFullscreenOnStreamStart: InputComponent
     private toggleFullscreenWithKeybind: InputComponent
@@ -468,34 +462,12 @@ export class StreamSettingsComponent implements Component {
         this.otherHeader.innerText = i.other
         this.divElement.appendChild(this.otherHeader)
 
-        // Data Transport
-        const allowedDataTransport = [
-            { value: "auto", name: i.auto },
-        ]
-        if (this.permissions.allow_transport_webrtc) {
-            allowedDataTransport.push(
-                { value: "webrtc", name: "WebRTC" },
-            )
-        }
-        if (this.permissions.allow_transport_websockets) {
-            allowedDataTransport.push(
-                { value: "websocket", name: i.webSocket },
-            )
-        }
-
         this.language = new SelectComponent("language", getLanguageOptions(), {
             displayName: i.language,
             preSelectedOption: language
         })
         this.language.addChangeListener(this.onSettingsChange.bind(this))
         this.language.mount(this.divElement)
-
-        this.dataTransport = new SelectComponent("transport", allowedDataTransport, {
-            displayName: i.dataTransport,
-            preSelectedOption: settings?.dataTransport ?? defaultSettings_.dataTransport
-        })
-        this.dataTransport.addChangeListener(this.onSettingsChange.bind(this))
-        this.dataTransport.mount(this.divElement)
 
         this.enterFullscreenOnStreamStart = new InputComponent("enterFullscreenOnStreamStart", "checkbox", i.enterFullscreenOnStreamStart, {
             checked: settings?.enterFullscreenOnStreamStart ?? defaultSettings_.enterFullscreenOnStreamStart
@@ -583,7 +555,7 @@ export class StreamSettingsComponent implements Component {
             settings.controllerConfig.sendIntervalOverride = null
         }
 
-        settings.dataTransport = this.dataTransport.getValue() as any
+        settings.dataTransport = "websocket"
         settings.language = this.language.getValue() as Language
 
         settings.enterFullscreenOnStreamStart = this.enterFullscreenOnStreamStart.isChecked()

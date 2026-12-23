@@ -16,10 +16,7 @@ use common::{
         StreamPermissions, StreamSettings, TransportType,
     },
     apply_permissions_to_settings,
-    ipc::{
-        IpcReceiver, IpcSender, ServerIpcMessage, StreamerConfig, StreamerIpcMessage,
-        create_process_ipc,
-    },
+    ipc::{IpcReceiver, IpcSender, ServerIpcMessage, StreamerIpcMessage, create_process_ipc},
 };
 use moonlight_common::{
     MoonlightError,
@@ -59,11 +56,9 @@ use tracing_subscriber::{EnvFilter, Registry, fmt, layer::SubscriberExt, util::S
 
 use crate::{
     audio::StreamAudioDecoder,
-    dynamic_ice_servers::load_dynamic_ice_servers,
     transport::{
         InboundPacket, OutboundPacket, TransportError, TransportEvent, TransportEvents,
         TransportSender, web_socket,
-        webrtc::{self},
     },
     video::StreamVideoDecoder,
 };
@@ -74,8 +69,6 @@ pub const TIMEOUT_DURATION: Duration = Duration::from_secs(10);
 
 mod audio;
 mod buffer;
-mod convert;
-mod dynamic_ice_servers;
 mod transport;
 mod video;
 
@@ -103,7 +96,7 @@ async fn main() {
         .await;
 
     let (
-        mut config,
+        config,
         host_address,
         host_http_port,
         client_unique_id,
@@ -111,8 +104,6 @@ async fn main() {
         client_certificate,
         server_certificate,
         app_id,
-        video_frame_queue_size,
-        audio_sample_queue_size,
         permissions,
     ) = loop {
         match ipc_receiver.recv().await {
@@ -125,9 +116,8 @@ async fn main() {
                 client_certificate,
                 server_certificate,
                 app_id,
-                video_frame_queue_size,
-                audio_sample_queue_size,
                 permissions,
+                ..
             }) => {
                 break (
                     config,
@@ -138,8 +128,6 @@ async fn main() {
                     client_certificate,
                     server_certificate,
                     app_id,
-                    video_frame_queue_size,
-                    audio_sample_queue_size,
                     permissions,
                 );
             }
@@ -159,12 +147,7 @@ async fn main() {
 
     let env_filter = EnvFilter::builder()
         .with_default_directive(config_level_filter.into())
-        .from_env_lossy()
-        .add_directive(
-            "webrtc_sctp=off"
-                .parse()
-                .expect("failed to parse webrtc directive"),
-        );
+        .from_env_lossy();
 
     let stderr_output = fmt::layer().with_writer(io::stderr).with_ansi(false);
 
@@ -201,24 +184,11 @@ async fn main() {
     // -- Configure moonlight
     let moonlight = MoonlightInstance::global().expect("failed to find moonlight");
 
-    // Load dynamic ice servers and append them to the current ice servers
-    let dynamic_ice_servers = load_dynamic_ice_servers(&config.webrtc).await;
-    config
-        .webrtc
-        .ice_servers
-        .extend_from_slice(&dynamic_ice_servers);
-
-    // -- Create and Configure Peer
-    let ice_servers = config.webrtc.ice_servers.clone();
-
     let connection = StreamConnection::new(
         moonlight,
         StreamInfo { host, app_id },
         ipc_sender.clone(),
         ipc_receiver,
-        config,
-        video_frame_queue_size,
-        audio_sample_queue_size,
         permissions,
     )
     .await
@@ -227,7 +197,7 @@ async fn main() {
     // Send Info for streamer
     ipc_sender
         .send(StreamerIpcMessage::WebSocket(StreamServerMessage::Setup {
-            ice_servers,
+            ice_servers: Vec::new(),
         }))
         .await;
 
@@ -255,13 +225,10 @@ struct StreamSetup {
 struct StreamConnection {
     pub runtime: Handle,
     pub moonlight: MoonlightInstance,
-    pub config: StreamerConfig,
     pub info: StreamInfo,
     pub ipc_sender: IpcSender<StreamerIpcMessage>,
     pub permissions: StreamPermissions,
     // Video
-    pub video_frame_queue_size: usize,
-    pub audio_sample_queue_size: usize,
     pub stream_setup: Mutex<StreamSetup>,
     // Stream
     pub stream: RwLock<Option<MoonlightStream>>,
@@ -279,15 +246,11 @@ impl StreamConnection {
         info: StreamInfo,
         ipc_sender: IpcSender<StreamerIpcMessage>,
         mut ipc_receiver: IpcReceiver<ServerIpcMessage>,
-        config: StreamerConfig,
-        video_frame_queue_size: usize,
-        audio_sample_queue_size: usize,
         permissions: StreamPermissions,
     ) -> Result<Arc<Self>, anyhow::Error> {
         let this = Arc::new(Self {
             runtime: Handle::current(),
             moonlight,
-            config,
             info,
             ipc_sender,
             permissions,
@@ -295,8 +258,6 @@ impl StreamConnection {
                 video: None,
                 audio: None,
             }),
-            video_frame_queue_size,
-            audio_sample_queue_size,
             stream: RwLock::new(None),
             active_gamepads: RwLock::new(ActiveGamepads::empty()),
             transport_sender: Mutex::new(None),
@@ -383,7 +344,7 @@ impl StreamConnection {
 
                             this.on_packet(packet).await;
                         }
-                        Err(TransportError::Closed) | Ok(TransportEvent::Closed) => {
+                        Err(TransportError::Closed) => {
                             let Some(this) = this.upgrade() else {
                                 warn!(
                                     "Failed request session termination because of missing stream (maybe it was already terminated)"
@@ -393,23 +354,6 @@ impl StreamConnection {
 
                             this.request_terminate().await;
 
-                            break;
-                        }
-                        // It wouldn't make sense to return this
-                        Err(TransportError::ChannelClosed) => unreachable!(),
-                        Err(TransportError::Implementation(err)) => {
-                            let Some(this) = this.upgrade() else {
-                                warn!(
-                                    "Failed to get stream connection, stopping listening to events"
-                                );
-                                return;
-                            };
-
-                            info!(
-                                "Stopping stream because of transport implementation error: {err}"
-                            );
-
-                            this.stop().await;
                             break;
                         }
                     }
@@ -637,24 +581,6 @@ impl StreamConnection {
                 self.clear_terminate_request().await;
 
                 match transport_type {
-                    TransportType::WebRTC if self.permissions.allow_transport_webrtc => {
-                        info!("Trying WebRTC transport");
-
-                        let (sender, events) = match webrtc::new(
-                            &self.config.webrtc,
-                            self.video_frame_queue_size,
-                            self.audio_sample_queue_size,
-                        )
-                        .await
-                        {
-                            Ok(value) => value,
-                            Err(err) => {
-                                error!("Failed to start webrtc transport: {err}");
-                                return;
-                            }
-                        };
-                        self.set_transport(Box::new(sender), Box::new(events)).await;
-                    }
                     TransportType::WebSocket if self.permissions.allow_transport_websockets => {
                         info!("Trying Web Socket transport");
 

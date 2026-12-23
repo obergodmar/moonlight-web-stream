@@ -1,7 +1,7 @@
 use actix_web::{
     Error, FromRequest, HttpRequest, HttpResponse,
     body::MessageBody,
-    cookie::{Cookie, Expiration, SameSite, time::OffsetDateTime},
+    cookie_0_18::{Cookie, Expiration, SameSite, time::OffsetDateTime},
     dev::{Payload, ServiceRequest, ServiceResponse},
     get,
     middleware::Next,
@@ -59,7 +59,7 @@ fn extract_user_auth(req: &HttpRequest) -> Result<UserAuth, AppError> {
         let token = SessionToken::decode(token_str)?;
 
         Ok(UserAuth::Session(token))
-    } else if let Some(cookie) = req.cookie(COOKIE_SESSION_TOKEN_NAME) {
+    } else if let Some(cookie) = req.cookie_0_18(COOKIE_SESSION_TOKEN_NAME) {
         // Look for cookie
         let token = SessionToken::decode(cookie.value())?;
 
@@ -144,7 +144,7 @@ async fn login(
     let session_str = session.encode(&mut session_bytes);
 
     Ok(HttpResponse::Ok()
-        .cookie(build_cookie(&app, session_expiration, session_str))
+        .cookie_0_18(build_cookie(&app, session_expiration, session_str))
         .finish())
 }
 
@@ -159,8 +159,8 @@ async fn logout(app: Data<App>, auth: UserAuth, req: HttpRequest) -> Result<Http
 
     let mut response = HttpResponse::Ok().finish();
 
-    if req.cookie(COOKIE_SESSION_TOKEN_NAME).is_some() {
-        response.add_removal_cookie(&build_cookie(&app, Duration::ZERO, ""))?;
+    if req.cookie_0_18(COOKIE_SESSION_TOKEN_NAME).is_some() {
+        response.add_removal_cookie_0_18(&build_cookie(&app, Duration::ZERO, ""))?;
     }
 
     Ok(response)
@@ -180,20 +180,20 @@ pub async fn auth_middleware(
     {
         response
             .response_mut()
-            .add_removal_cookie(&build_cookie(&app, Duration::ZERO, ""))?;
+            .add_removal_cookie_0_18(&build_cookie(&app, Duration::ZERO, ""))?;
     }
 
     Ok(response)
 }
 
 pub fn build_cookie<'a>(app: &'a App, expiration: Duration, session_str: &'a str) -> Cookie<'a> {
-    Cookie::build(COOKIE_SESSION_TOKEN_NAME, session_str)
+    Cookie::build((COOKIE_SESSION_TOKEN_NAME, session_str))
         .path(&app.config().web_server.url_path_prefix)
         .same_site(SameSite::Strict)
         .http_only(true) // not accessible via js
         .secure(app.config().web_server.session_cookie_secure)
         .expires(Expiration::DateTime(OffsetDateTime::now_utc() + expiration))
-        .finish()
+        .build()
 }
 
 #[get("/authenticate")]

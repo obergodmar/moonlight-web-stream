@@ -23,7 +23,6 @@ use thiserror::Error;
 use crate::buffer::ByteBuffer;
 
 pub mod web_socket;
-pub mod webrtc;
 
 /// Look at TransportChannelId
 #[derive(Debug, Clone, Copy)]
@@ -31,12 +30,8 @@ pub struct TransportChannel(pub u8);
 
 #[derive(Debug, Error)]
 pub enum TransportError {
-    #[error("the channel was closed")]
-    ChannelClosed,
     #[error("the transport was closed")]
     Closed,
-    #[error("implementation: {0}")]
-    Implementation(anyhow::Error),
 }
 
 #[derive(Debug)]
@@ -612,7 +607,6 @@ pub enum TransportEvent {
     StartStream { settings: StreamSettings },
     RecvPacket(InboundPacket),
     SendIpc(StreamerIpcMessage),
-    Closed,
 }
 
 #[async_trait]

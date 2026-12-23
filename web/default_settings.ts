@@ -39,7 +39,7 @@ const trueDefaultSettings: Settings =
         "sendIntervalOverride": null
     },
     // possible values: "auto", "webrtc", "websocket"
-    "dataTransport": "auto",
+    "dataTransport": "websocket",
     "language": "en",
     "enterFullscreenOnStreamStart": false,
     "toggleFullscreenWithKeybind": false,

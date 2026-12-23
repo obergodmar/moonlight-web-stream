@@ -1,5 +1,8 @@
 
 # Moonlight Web
+
+> The `nixos` branch streams exclusively over WebSocket. See [NIXOS.md](NIXOS.md) for this build. The upstream WebRTC, STUN and TURN instructions below do not apply to it.
+
 An unofficial [Moonlight Client](https://moonlight-stream.org/) allowing you to stream your pc to the Web.
 It hosts a Web Server which will forward [Sunshine](https://docs.lizardbyte.dev/projects/sunshine/latest/) traffic to a Browser using the [WebRTC Api](https://webrtc.org/).
 

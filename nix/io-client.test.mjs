@@ -52,3 +52,11 @@ test('IO iframe rejects foreign origins, unrelated windows and null senders', ()
     assert.equal(value.play.disabled, false);
   }
 });
+
+test('Unsupported transports do not consume the WebSocket handshake', () => {
+  const { send, play } = fixture();
+  send({ data: { ticket: 'fixture', hostId: 1, appId: 1, transport: 'webrtc' } });
+  assert.equal(play.disabled, true);
+  send({});
+  assert.equal(play.disabled, false);
+});

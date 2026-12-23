@@ -17,12 +17,12 @@ Import `inputs.moonlightRelay.nixosModules.default` and explicitly enable
 relay behind IO; never expose this header-auth listener publicly. Settings are
 non-secret immutable JSON. For secrets, use configFile as a runtime string path.
 The generated config keeps pairing state independent of immutable assets and
-does not overwrite existing state. Its upstream default STUN list is disabled.
-Any ICE/TURN endpoints require operator-selected configuration.
+does not overwrite existing state. The nixos branch supports only WebSocket media. Terminate TLS at the edge
+for WSS. Existing role data and the IPC setup schema are preserved. The relay
+reports WebRTC as disabled and sends an empty ICE list.
 
 The wrapper supplies absolute streamer/static paths and a private umask. The
-small source seam allows immutable static paths; legacy upstream defaults and
-Docker remain unchanged. The optional IO client uses a WebSocket factory,
+small source seam allows immutable static paths; the WebSocket transport applies to the entire branch. The optional IO client uses a WebSocket factory,
 manual reconnect policy, explicit close, and in-memory ticket bootstrap. It
 imports stream/codec/input code rather than the login/settings application.
 Upstream GPLv3 notices remain intact. Preserve corresponding source, the applied
@@ -47,27 +47,24 @@ auth, state preservation on restart and service stop. ARM is declared but not
 built. The IO consumer has separate HTTP/WebSocket tests; live Sunshine media
 and per-session active-stream teardown remain pending owner-confirmed Sunshine pairing.
 
-## Rust Security Profile
+## Rust dependency profile (2026-12-23)
 
-The upstream lock had 13 RustSec vulnerabilities on 2026-10-18. The port updates
-crossbeam-epoch to 0.9.20, rkyv to 0.8.18, rustls to 0.23.46, rustls-webpki to
-0.103.15, rand 0.9 to 0.9.5 and anyhow to 1.0.103. Re-run the live advisory scan before release.
+This fork owns Cargo.toml, Cargo.lock and the fixed vendor hash in
+`nix/package.nix`. Consumers can supply `backendPatches` and
+`backendPostPatch` for local integration. Keep dependency changes here so
+the relay and TypeScript binding generator always use the same backend.
 
-Actix still depends on h2 0.3 for its optional server TLS/HTTP2 profile. Preserve
-that legacy default as the server-tls Cargo feature for upstream/Docker builds.
-The private Nix package explicitly builds without default features, uses HTTP/1
-on loopback and terminates HTTPS at the consumer edge. It must reject server
-certificate configuration in that build. A legacy feature cargo check preserves
-compatibility, but that code is not linked into the installed native binaries.
-The full lockfile can still report the inactive h2 advisory; do not suppress it
-or claim the legacy TLS build is release-ready. Scan both installed ELF binaries
-with cargo-audit's auditable-metadata mode and record the actual native closure.
+The native build targets HTTP/1 on loopback. The optional `server-tls` compile
+check also uses HTTP/1. Actix Web 4.24.2 uses the Cookie 0.18 API. WebRTC,
+the legacy h2 dependency and the Venator development logger are excluded.
+The client starts WebSocket media directly, with no ICE negotiation or
+transport fallback. Uncompiled upstream sources and compatibility fields
+do not enable WebRTC.
 
-The final installed web-server (267 Rust dependencies) and streamer (290) passed
-cargo-audit 0.22.1 binary metadata scans with zero vulnerability findings and no
-unsoundness warnings. The server retains the informational unmaintained bincode
-1.3.3 notice (RUSTSEC-2025-0141); track protocol-compatible upstream replacement.
-No advisory is ignored. This does not claim an audit of non-Rust OS libraries.
+Run `cargo audit` on the full lock and scan both installed executables with
+`cargo audit bin`. The 318 lock entries passed cargo-audit 0.22.2 against
+RustSec revision `6c06395` without advisory exceptions. This observation
+does not cover non-Rust OS libraries or live media behavior.
 
 ## IO Popup Bootstrap Regression (2026-10-19)
 
@@ -83,7 +80,7 @@ and enabled Play afterwards. This verifies bootstrap, not successful media.
 nix build .#checks.x86_64-linux.io-client-handshake
 ```
 
-## Native IO Media And Privacy Fixes (2026-10-19)
+## Historical IO Media And Privacy Fixes (2026-10-19)
 
 The IO consumer must permit `wasm-unsafe-eval` in the Moonlight document and
 worker CSP for the already-packaged Opus decoder; JavaScript unsafe-eval is not

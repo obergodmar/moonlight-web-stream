@@ -7,7 +7,7 @@ interface Configuration {
   ticket: string;
   hostId: number;
   appId: number;
-  transport: 'webrtc' | 'websocket';
+  transport: 'websocket';
 }
 
 const surface = document.querySelector<HTMLElement>('#surface')!;
@@ -43,7 +43,7 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
     typeof value.ticket !== 'string' ||
     !Number.isSafeInteger(value.hostId) ||
     !Number.isSafeInteger(value.appId) ||
-    ['webrtc', 'websocket'].indexOf(String(value.transport)) < 0
+    value.transport !== 'websocket'
   )
     return;
   configuration = value as Configuration;
@@ -64,7 +64,7 @@ play.addEventListener('click', () => {
     allow_codec_h265: true,
     allow_codec_av1: true,
     allow_hdr: true,
-    allow_transport_webrtc: true,
+    allow_transport_webrtc: false,
     allow_transport_websockets: true,
   };
   stream = new Stream(
@@ -88,19 +88,6 @@ play.addEventListener('click', () => {
       },
     },
   );
-  // Only fixed connection-state messages are exposed; never SDP, credentials,
-  // input events or arbitrary upstream diagnostic payloads.
-  stream.addInfoListener((event) => {
-    if (event.detail.type !== 'addDebugLine') return;
-    const line = event.detail.line;
-    if (/^Changing Peer (?:State|Ice State) to (?:new|checking|connecting|connected|completed|disconnected|failed|closed)$/.test(line)) {
-      console.info(`IO WebRTC: ${line}`);
-    }
-  });
-  if (config.transport === 'webrtc' && typeof RTCRtpReceiver !== 'undefined' && typeof RTCRtpReceiver.getCapabilities === 'function') {
-    const capabilities = RTCRtpReceiver.getCapabilities('video');
-    console.info('IO WebRTC: native H264 available', capabilities?.codecs.some((codec) => codec.mimeType.toLowerCase() === 'video/h264') ?? 'unknown');
-  }
   stream.mount(surface);
   surface.focus();
   const input = stream.getInput();
